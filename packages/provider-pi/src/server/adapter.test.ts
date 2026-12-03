@@ -2424,6 +2424,13 @@ describe("PiAdapterV2", () => {
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
+  it.effect("does not offer its session file path as the agent's session ID", () =>
+    Effect.gen(function* () {
+      const { runtime } = yield* openRuntime(yield* makeFakePi);
+      assert.isFalse(runtime.providerSession.capabilities.threads.exposesNativeThreadId);
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
   it.effect("respawns without the session when Pi exits on an unusable spawn session", () =>
     Effect.gen(function* () {
       const original = yield* openRuntime(yield* makeFakePi);

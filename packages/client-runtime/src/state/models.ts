@@ -205,6 +205,8 @@ export interface EnvironmentThreadShell {
   /** The workflow run this thread is an agent step of, if it is one. */
   readonly workflowRun: OrchestrationV2ThreadShell["workflowRun"] | null;
   readonly activeProviderThreadId: OrchestrationV2ThreadShell["activeProviderThreadId"];
+  /** The agent's own session ID, such as a Claude Code session UUID; null before it starts one. */
+  readonly activeNativeThreadId: string | null;
   readonly latestRun: ThreadRunSummary | null;
   readonly runtime: ThreadRuntimeSummary | null;
   readonly blockedOnThreadWait?: boolean;
@@ -369,6 +371,7 @@ export function presentThreadShell(
     handoff: thread.handoff ?? null,
     workflowRun: thread.workflowRun ?? null,
     activeProviderThreadId: thread.activeProviderThreadId,
+    activeNativeThreadId: thread.activeNativeThreadId ?? null,
     latestRun,
     runtime,
     blockedOnThreadWait: thread.blockedOnThreadWait ?? false,

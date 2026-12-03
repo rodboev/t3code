@@ -361,6 +361,7 @@ export const OrchestrationV2ThreadCapabilities = Schema.Struct({
   // Fork from a completed turn while a later turn in the source is still running.
   canForkWhileSourceRunning: Schema.optional(Schema.Boolean),
   canForkFromSubagentThread: Schema.Boolean,
+  /** `nativeThreadRef.nativeId` is the ID the agent's own tools open the conversation by. */
   exposesNativeThreadId: Schema.Boolean,
 });
 export type OrchestrationV2ThreadCapabilities = typeof OrchestrationV2ThreadCapabilities.Type;
@@ -2541,6 +2542,8 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   lineage: OrchestrationV2AppThreadLineage,
   forkedFrom: Schema.NullOr(OrchestrationV2AppThread.fields.forkedFrom),
   activeProviderThreadId: Schema.NullOr(ProviderThreadId),
+  /** The agent's own ID for the active conversation, such as a Claude Code session UUID. Absent from older servers. */
+  activeNativeThreadId: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
   historyOrigin: Schema.optional(OrchestrationV2ThreadHistoryOrigin),
   linkOrigin: Schema.optional(OrchestrationV2LinkOrigin),
   delegatedFrom: Schema.optional(OrchestrationV2DelegatedFrom),

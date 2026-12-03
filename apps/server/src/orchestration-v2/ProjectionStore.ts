@@ -1311,6 +1311,7 @@ type ShellThreadRow = {
   readonly activity_run_status: string | null;
   readonly activity_run_started_at: string | null;
   readonly last_error: string | null;
+  readonly native_thread_id_exposed: number | null;
   readonly terminal_failure_payload_json: string | null;
   readonly blocking_run_id: string | null;
   readonly blocking_run_requested_at: string | null;
@@ -1994,6 +1995,10 @@ export function threadShellFromProjection(
     runs,
     pullRequests: projection.thread.pullRequests,
   });
+  const activeProviderThread = activeProviderThreadForShell(
+    projection.providerThreads,
+    projection.thread.activeProviderThreadId,
+  );
   return {
     createdBy: projection.thread.createdBy,
     creationSource: projection.thread.creationSource,
@@ -2020,6 +2025,12 @@ export function threadShellFromProjection(
     lineage: projection.thread.lineage,
     forkedFrom: projection.thread.forkedFrom,
     activeProviderThreadId: projection.thread.activeProviderThreadId,
+    activeNativeThreadId: activeNativeThreadIdForShell(
+      activeProviderThread,
+      projection.providerSessions.find(
+        (session) => session.id === activeProviderThread?.providerSessionId,
+      )?.capabilities.threads.exposesNativeThreadId === true,
+    ),
     ...(projection.thread.historyOrigin === undefined
       ? {}
       : { historyOrigin: projection.thread.historyOrigin }),
@@ -2072,10 +2083,7 @@ export function threadShellFromProjection(
       threadId: projection.thread.id,
       providerThreads: projection.providerThreads,
     }),
-    goal: activeProviderGoalForShell(
-      projection.providerThreads,
-      projection.thread.activeProviderThreadId,
-    ),
+    goal: activeProviderThread?.goal ?? null,
     itemCount: activeLocalTurnItems(projection).length,
     visibleItemCount: projection.visibleTurnItems.length,
     createdAt: projection.thread.createdAt,
@@ -2124,11 +2132,18 @@ function providerInstanceHistoryForShell(input: {
   return history;
 }
 
-function activeProviderGoalForShell(
+function activeProviderThreadForShell(
   providerThreads: ReadonlyArray<OrchestrationV2ThreadProjection["providerThreads"][number]>,
   activeProviderThreadId: OrchestrationV2ThreadProjection["thread"]["activeProviderThreadId"],
-): OrchestrationV2ThreadShell["goal"] {
-  return providerThreads.find((thread) => thread.id === activeProviderThreadId)?.goal ?? null;
+): OrchestrationV2ThreadProjection["providerThreads"][number] | null {
+  return providerThreads.find((thread) => thread.id === activeProviderThreadId) ?? null;
+}
+
+function activeNativeThreadIdForShell(
+  providerThread: OrchestrationV2ThreadProjection["providerThreads"][number] | null,
+  exposesNativeThreadId: boolean,
+): string | null {
+  return exposesNativeThreadId ? (providerThread?.nativeThreadRef?.nativeId ?? null) : null;
 }
 
 function isSilentRunForShell(
@@ -2203,6 +2218,7 @@ type ShellThreadState = {
   readonly pendingBackgroundTasks: OrchestrationV2ThreadShell["pendingBackgroundTasks"];
   readonly providerInstanceHistory: OrchestrationV2ThreadShell["providerInstanceHistory"];
   readonly goal: OrchestrationV2ThreadShell["goal"];
+  readonly activeNativeThreadId: string | null;
   readonly itemCount: number;
   readonly runlessItemCount: number;
   readonly updatedAt: OrchestrationV2ThreadProjection["updatedAt"];
@@ -2348,6 +2364,7 @@ function shellFromState(input: {
     lineage: input.state.thread.lineage,
     forkedFrom: input.state.thread.forkedFrom,
     activeProviderThreadId: input.state.thread.activeProviderThreadId,
+    activeNativeThreadId: input.state.activeNativeThreadId,
     ...(input.state.thread.historyOrigin === undefined
       ? {}
       : { historyOrigin: input.state.thread.historyOrigin }),
@@ -8982,6 +8999,14 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 LIMIT 1
               ) AS last_error,
               (
+                -- The active provider thread's own session, bound or not: idle sessions detach.
+                SELECT json_extract(session.payload_json, '$.capabilities.threads.exposesNativeThreadId')
+                FROM orchestration_v2_projection_provider_threads active_provider_thread
+                INNER JOIN orchestration_v2_projection_provider_sessions session
+                  ON session.provider_session_id = active_provider_thread.provider_session_id
+                WHERE active_provider_thread.provider_thread_id = t.active_provider_thread_id
+              ) AS native_thread_id_exposed,
+              (
                 SELECT item.payload_json
                 FROM orchestration_v2_projection_turn_items item
                 WHERE presented.status = 'failed'
@@ -9802,6 +9827,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 : DateTime.makeUnsafe(row.blocking_run_completed_at);
           }
         }
+        const activeProviderThread = activeProviderThreadForShell(
+          providerThreadsByThreadId.get(thread.id) ?? [],
+          thread.activeProviderThreadId,
+        );
         const pendingBackgroundTasks = [
           ...derivePendingBackgroundWork({
             latestRun:
@@ -9863,9 +9892,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             threadId: thread.id,
             providerThreads: providerThreadsByThreadId.get(thread.id) ?? [],
           }),
-          goal: activeProviderGoalForShell(
-            providerThreadsByThreadId.get(thread.id) ?? [],
-            thread.activeProviderThreadId,
+          goal: activeProviderThread?.goal ?? null,
+          activeNativeThreadId: activeNativeThreadIdForShell(
+            activeProviderThread,
+            row.native_thread_id_exposed === 1,
           ),
           itemCount: shellItemCountsByThreadId.get(thread.id)?.itemCount ?? 0,
           runlessItemCount: shellItemCountsByThreadId.get(thread.id)?.runlessItemCount ?? 0,

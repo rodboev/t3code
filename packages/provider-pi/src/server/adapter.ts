@@ -120,7 +120,7 @@ const PiProviderCapabilitiesV2 = {
     canForkThread: true,
     canForkFromTurn: true,
     canForkFromSubagentThread: false,
-    exposesNativeThreadId: true,
+    exposesNativeThreadId: false,
   },
   turns: {
     exposesNativeTurnId: false,

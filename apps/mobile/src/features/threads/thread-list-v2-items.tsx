@@ -1270,6 +1270,9 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         : []),
       { id: "copy-thread", title: gt`Copy thread`, image: "text.bubble" },
       { id: "copy-thread-id", title: gt`Copy thread ID`, image: "doc.on.doc" },
+      ...(thread.activeNativeThreadId !== null
+        ? [{ id: "copy-session-id", title: gt`Copy session ID`, image: "doc.on.doc" }]
+        : []),
       ...(canShareWithGuest
         ? [{ id: "share-guest", title: gt`Share with guest`, image: "person.badge.plus" }]
         : []),
@@ -1377,6 +1380,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     canContinueElsewhere,
     canMoveWorkspace,
     thread.runtime,
+    thread.activeNativeThreadId,
     canUnsettle,
     pinMenuItems,
     props.settlementSupported,
@@ -1425,6 +1429,9 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       }
       if (nativeEvent.event === "copy-thread-id") {
         copyTextWithHaptic(thread.id, { target: "thread-id" });
+      }
+      if (nativeEvent.event === "copy-session-id" && thread.activeNativeThreadId !== null) {
+        copyTextWithHaptic(thread.activeNativeThreadId, { target: "session-id" });
       }
       if (nativeEvent.event === "share-guest") {
         navigation.navigate("ThreadGuestShare", {

@@ -31,6 +31,7 @@ export type ThreadActionMenuId =
   | "copy-branch"
   | "copy-thread"
   | "copy-thread-id"
+  | "copy-session-id"
   | "archive"
   | "delete";
 
@@ -132,6 +133,8 @@ export interface ThreadActionMenuState {
   readonly canMoveWorkspace?: boolean;
   /** A No project thread with its own folder, on a server that can promote it. */
   readonly canTurnIntoProject?: boolean;
+  /** The agent has started its own session for this thread. */
+  readonly hasSessionId?: boolean;
 }
 
 /** Local navigation, read markers, and copying remain available to read-only clients. */
@@ -147,6 +150,7 @@ export function threadActionRequiresOperate(action: ThreadActionMenuId): boolean
     "copy-branch",
     "copy-thread",
     "copy-thread-id",
+    "copy-session-id",
   ].includes(action);
 }
 
@@ -343,6 +347,15 @@ export function buildThreadActionMenuItems(
           icon: "message-square",
         },
         { id: "copy-thread-id", label: resolve(msg("Thread ID")), icon: "hash" },
+        ...(state.hasSessionId
+          ? [
+              {
+                id: "copy-session-id" as const,
+                label: resolve(msg({ context: "the coding agent's own session ID" })`Session ID`),
+                icon: "hash",
+              },
+            ]
+          : []),
       ],
     },
     { id: "project-settings", label: resolve(msg("Project settings")), icon: "settings" },

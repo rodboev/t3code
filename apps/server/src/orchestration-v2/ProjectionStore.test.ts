@@ -7493,6 +7493,135 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
     }),
   );
 
+  it.effect("shows the active provider thread's native session ID on the shell", () =>
+    Effect.gen(function* () {
+      const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make("thread:native-session");
+      yield* projectionStore.apply({
+        id: EventId.make("event:native-session:thread"),
+        type: "thread.created",
+        threadId,
+        occurredAt: now,
+        payload: {
+          createdBy: "user",
+          creationSource: "web",
+          id: threadId,
+          projectId: ProjectId.make("project:native-session"),
+          title: "Native session",
+          providerInstanceId,
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+          activeProviderThreadId: null,
+          lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
+          forkedFrom: null,
+          createdAt: now,
+          updatedAt: now,
+          archivedAt: null,
+          settledOverride: null,
+          settledAt: null,
+          lastVisitedAt: null,
+          deletedAt: null,
+        },
+      });
+      let seconds = 0;
+      const open = (name: string, exposesNativeThreadId: boolean, nativeId: string | null) =>
+        Effect.gen(function* () {
+          const threadDriver = ProviderDriverKind.make(name);
+          const sessionId = ProviderSessionId.make(`provider-session:native-session:${name}`);
+          const occurredAt = DateTime.add(now, { seconds: ++seconds });
+          yield* projectionStore.apply({
+            id: EventId.make(`event:native-session:session:${name}:${seconds}`),
+            type: "provider-session.attached",
+            threadId,
+            driver: threadDriver,
+            occurredAt,
+            payload: {
+              id: sessionId,
+              driver: threadDriver,
+              providerInstanceId,
+              status: "ready",
+              cwd: "/workspace",
+              model: modelSelection.model,
+              capabilities: {
+                ...CodexProviderCapabilitiesV2,
+                threads: { ...CodexProviderCapabilitiesV2.threads, exposesNativeThreadId },
+              },
+              createdAt: now,
+              updatedAt: occurredAt,
+              lastError: null,
+            },
+          });
+          yield* projectionStore.apply({
+            id: EventId.make(`event:native-session:provider-thread:${name}:${seconds}`),
+            type: "provider-thread.updated",
+            threadId,
+            driver: threadDriver,
+            occurredAt,
+            payload: {
+              id: ProviderThreadId.make(`provider-thread:native-session:${name}`),
+              driver: threadDriver,
+              providerInstanceId,
+              providerSessionId: sessionId,
+              appThreadId: threadId,
+              ownerNodeId: null,
+              nativeThreadRef:
+                nativeId === null ? null : { driver: threadDriver, nativeId, strength: "strong" },
+              nativeConversationHeadRef: null,
+              status: "active",
+              firstRunOrdinal: null,
+              lastRunOrdinal: null,
+              handoffIds: [],
+              forkedFrom: null,
+              createdAt: now,
+              updatedAt: occurredAt,
+            },
+          });
+          return sessionId;
+        });
+      const shellIds = Effect.gen(function* () {
+        const snapshot = yield* projectionStore.getShellSnapshot();
+        const memory = ProjectionStore.threadShellFromProjection(
+          yield* projectionStore.getThreadProjection(threadId),
+        );
+        return [
+          snapshot.threads.find((thread) => thread.id === threadId)?.activeNativeThreadId,
+          memory.activeNativeThreadId,
+        ];
+      });
+      const claudeSessionId = "b64c07a6-4427-4a5b-8cce-66fc4a383faa";
+
+      // A queued placeholder has no native thread yet.
+      yield* open("claudeAgent", true, null);
+      assert.deepEqual(yield* shellIds, [null, null]);
+      const claudeSession = yield* open("claudeAgent", true, claudeSessionId);
+      assert.deepEqual(yield* shellIds, [claudeSessionId, claudeSessionId]);
+
+      // An idle session detaches from the thread; the ID it opened stays usable.
+      yield* projectionStore.apply({
+        id: EventId.make("event:native-session:claude-detached"),
+        type: "provider-session.detached",
+        threadId,
+        driver: ProviderDriverKind.make("claudeAgent"),
+        providerInstanceId,
+        occurredAt: DateTime.add(now, { seconds: ++seconds }),
+        payload: { providerSessionId: claudeSession, detachedAt: now },
+      });
+      assert.strictEqual((yield* shellIds)[0], claudeSessionId);
+
+      // After a provider switch, the active thread's ID wins.
+      yield* open("opencode", true, "ses_opencode");
+      assert.deepEqual(yield* shellIds, ["ses_opencode", "ses_opencode"]);
+
+      // Pi's native ID is a session file path its tools don't open conversations by.
+      yield* open("pi", false, "/sessions/pi.jsonl");
+      assert.deepEqual(yield* shellIds, [null, null]);
+    }),
+  );
+
   // regression: #17141 shell snapshot decoding blocked other database reads
   it.effect("reads the shell snapshot first and decodes it in a separate step", () =>
     Effect.gen(function* () {
