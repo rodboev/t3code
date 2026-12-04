@@ -1,7 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Writes a real Pi session file for the migration to read.
-import * as NodeFS from "node:fs";
-import * as NodeOS from "node:os";
-import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
 
 import { assert, it, vi } from "@effect/vitest";
@@ -52,7 +48,6 @@ import { projectThreadAwarenessV2 } from "@t3tools/shared/agentAwareness";
 import { MCP_APP_OUTPUT_KEY } from "@t3tools/shared/mcpApp";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
-import AgentSessionIds from "../persistence/Migrations/128_AgentSessionIds.ts";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ContextHandoffService from "./ContextHandoffService.ts";
@@ -7599,19 +7594,9 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       // Pi resumes by session file; its session UUID is the ID its tools know.
       yield* open("pi", "/sessions/pi.jsonl", { nativeSessionId: piSessionId });
       assert.deepEqual(yield* shellIds, [piSessionId, piSessionId]);
-      // A Pi thread stored before the upgrade gets the UUID its session file header holds.
-      const storedPiSessionId = "00000000-0000-4000-8000-000000000003";
-      const sessionDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "pi-sessions-"));
-      const sessionFile = NodePath.join(sessionDir, "0001_stored.jsonl");
-      NodeFS.writeFileSync(
-        sessionFile,
-        `${JSON.stringify({ type: "session", version: 3, id: storedPiSessionId, cwd: "/workspace" })}\n`,
-      );
-      yield* open("pi", sessionFile);
-      assert.deepEqual(yield* shellIds, [sessionFile, sessionFile]);
-      yield* AgentSessionIds;
-      assert.deepEqual(yield* shellIds, [storedPiSessionId, storedPiSessionId]);
-      NodeFS.rmSync(sessionDir, { recursive: true, force: true });
+      // Pi reported no session ID, so its session file path never shows.
+      yield* open("pi", "/sessions/pi.jsonl", { nativeSessionId: null });
+      assert.deepEqual(yield* shellIds, [null, null]);
     }),
   );
 

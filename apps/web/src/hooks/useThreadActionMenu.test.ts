@@ -237,23 +237,18 @@ describe("thread menu mark unread", () => {
 });
 
 describe("thread menu copy session ID", () => {
-  const sessionId = "b64c07a6-4427-4a5b-8cce-66fc4a383faa";
-  const offersSessionId = () =>
-    state.show.mock.calls[0]![0].find((item) => item.id === "copy")?.children?.some(
+  it.each([
+    ["hides the item until the agent has started a session", null],
+    ["copies the thread's session ID", "b64c07a6-4427-4a5b-8cce-66fc4a383faa"],
+  ])("%s", async (_name, sessionId) => {
+    state.activeNativeThreadId = sessionId;
+    state.show.mockResolvedValue(sessionId === null ? null : "copy-session-id");
+    createMenu().openMenu(position);
+    if (sessionId !== null) await state.completed.promise;
+    const offered = state.show.mock.calls[0]![0].find((item) => item.id === "copy")?.children?.some(
       (item) => item.id === "copy-session-id",
     );
-
-  it("hides the item until the agent has started a session", () => {
-    createMenu().openMenu(position);
-    expect(offersSessionId()).toBe(false);
-  });
-
-  it("copies the thread's session ID", async () => {
-    state.activeNativeThreadId = sessionId;
-    state.show.mockResolvedValue("copy-session-id");
-    createMenu().openMenu(position);
-    await state.completed.promise;
-    expect(offersSessionId()).toBe(true);
-    expect(state.copied).toEqual([sessionId]);
+    expect(offered).toBe(sessionId !== null);
+    expect(state.copied).toEqual(sessionId === null ? [] : [sessionId]);
   });
 });

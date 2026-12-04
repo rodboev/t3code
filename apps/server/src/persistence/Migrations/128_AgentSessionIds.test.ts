@@ -1,3 +1,8 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Writes a real Pi session file for the migration to read.
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+
 import { assert, it } from "@effect/vitest";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
@@ -12,6 +17,16 @@ layer("128_AgentSessionIds", (it) => {
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       yield* runMigrations({ toMigrationInclusive: 127 });
+      const sessionDir = yield* Effect.acquireRelease(
+        Effect.sync(() => NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "pi-sessions-"))),
+        (dir) => Effect.sync(() => NodeFS.rmSync(dir, { recursive: true, force: true })),
+      );
+      const piSessionFile = NodePath.join(sessionDir, "0001_stored.jsonl");
+      const piSessionId = "00000000-0000-4000-8000-000000000003";
+      NodeFS.writeFileSync(
+        piSessionFile,
+        `${JSON.stringify({ type: "session", version: 3, id: piSessionId, cwd: "/workspace" })}\n`,
+      );
 
       const allocated = (uuid: string) =>
         `provider-thread:provider:claudeAgent:native-thread:${uuid}`;
@@ -29,7 +44,12 @@ layer("128_AgentSessionIds", (it) => {
           nativeId: "c4",
           forkedFrom: { providerThreadId: allocated("c2") },
         },
-        pi: { id: "provider-thread:pi", driver: "pi", nativeId: "/sessions/pi.jsonl" },
+        pi: { id: "provider-thread:pi", driver: "pi", nativeId: piSessionFile },
+        piMissingFile: {
+          id: "provider-thread:pi-missing",
+          driver: "pi",
+          nativeId: "/sessions/missing.jsonl",
+        },
         codex: { id: "provider-thread:codex", driver: "codex", nativeId: "019a" },
       };
       for (const thread of Object.values(threads)) {
@@ -84,10 +104,11 @@ layer("128_AgentSessionIds", (it) => {
           answeredClaude: { started: undefined, sessionId: undefined },
           importedClaude: { started: undefined, sessionId: undefined },
           forkedClaude: { started: undefined, sessionId: undefined },
-          pi: { started: undefined, sessionId: null },
+          pi: { started: undefined, sessionId: piSessionId },
+          piMissingFile: { started: undefined, sessionId: null },
           codex: { started: undefined, sessionId: undefined },
         },
       );
-    }),
+    }).pipe(Effect.scoped),
   );
 });
