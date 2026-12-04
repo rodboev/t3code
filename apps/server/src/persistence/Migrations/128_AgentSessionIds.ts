@@ -1,16 +1,31 @@
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-export default Effect.gen(function* () {
-  const sql = yield* SqlClient.SqlClient;
-  // Pi's native thread ID is its session file path; its session UUID arrives on the next get_state.
-  yield* sql`
-    UPDATE orchestration_v2_projection_provider_threads
-    SET payload_json = json_set(payload_json, '$.nativeSessionId', json('null'))
+import { readPiSessionId } from "@t3tools/provider-pi/server/sessionFile";
+
+// Pi's native thread ID is its session file path; its session UUID is in that file's header.
+const backfillPiSessionIds = Effect.fn("128_AgentSessionIds.backfillPiSessionIds")(function* (
+  sql: SqlClient.SqlClient,
+) {
+  const rows = yield* sql<{ provider_thread_id: string; session_file: string }>`
+    SELECT provider_thread_id, json_extract(payload_json, '$.nativeThreadRef.nativeId') AS session_file
+    FROM orchestration_v2_projection_provider_threads
     WHERE json_valid(payload_json)
       AND json_extract(payload_json, '$.driver') = 'pi'
       AND json_type(payload_json, '$.nativeSessionId') IS NULL
   `;
+  for (const row of rows) {
+    yield* sql`
+      UPDATE orchestration_v2_projection_provider_threads
+      SET payload_json = json_set(payload_json, '$.nativeSessionId', ${readPiSessionId(row.session_file)})
+      WHERE provider_thread_id = ${row.provider_thread_id}
+    `;
+  }
+});
+
+export default Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* backfillPiSessionIds(sql);
   // A Claude session ID the adapter allocated shows only once Claude answers in it. Imports derive
   // an instance-scoped ID and forks copy an existing session, so neither matches here.
   yield* sql`

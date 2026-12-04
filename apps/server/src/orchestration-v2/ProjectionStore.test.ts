@@ -1,3 +1,7 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Writes a real Pi session file for the migration to read.
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
 
 import { assert, it, vi } from "@effect/vitest";
@@ -7595,11 +7599,19 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       // Pi resumes by session file; its session UUID is the ID its tools know.
       yield* open("pi", "/sessions/pi.jsonl", { nativeSessionId: piSessionId });
       assert.deepEqual(yield* shellIds, [piSessionId, piSessionId]);
-      // A Pi thread stored before the upgrade has no UUID yet, so nothing shows.
-      yield* open("pi", "/sessions/pi.jsonl");
-      assert.deepEqual(yield* shellIds, ["/sessions/pi.jsonl", "/sessions/pi.jsonl"]);
+      // A Pi thread stored before the upgrade gets the UUID its session file header holds.
+      const storedPiSessionId = "00000000-0000-4000-8000-000000000003";
+      const sessionDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "pi-sessions-"));
+      const sessionFile = NodePath.join(sessionDir, "0001_stored.jsonl");
+      NodeFS.writeFileSync(
+        sessionFile,
+        `${JSON.stringify({ type: "session", version: 3, id: storedPiSessionId, cwd: "/workspace" })}\n`,
+      );
+      yield* open("pi", sessionFile);
+      assert.deepEqual(yield* shellIds, [sessionFile, sessionFile]);
       yield* AgentSessionIds;
-      assert.deepEqual(yield* shellIds, [null, null]);
+      assert.deepEqual(yield* shellIds, [storedPiSessionId, storedPiSessionId]);
+      NodeFS.rmSync(sessionDir, { recursive: true, force: true });
     }),
   );
 
