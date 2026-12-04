@@ -11,4 +11,24 @@ export default Effect.gen(function* () {
       AND json_extract(payload_json, '$.driver') = 'pi'
       AND json_type(payload_json, '$.nativeSessionId') IS NULL
   `;
+  // A Claude session ID the adapter allocated shows only once Claude answers in it. Imports derive
+  // an instance-scoped ID and forks copy an existing session, so neither matches here.
+  yield* sql`
+    UPDATE orchestration_v2_projection_provider_threads AS provider_thread
+    SET payload_json = json_set(payload_json, '$.nativeThreadStarted', json('false'))
+    WHERE json_valid(provider_thread.payload_json)
+      AND json_extract(provider_thread.payload_json, '$.driver') = 'claudeAgent'
+      AND json_type(provider_thread.payload_json, '$.nativeThreadStarted') IS NULL
+      AND json_type(provider_thread.payload_json, '$.forkedFrom') = 'null'
+      AND provider_thread.provider_thread_id =
+        'provider-thread:provider:claudeAgent:native-thread:' ||
+        json_extract(provider_thread.payload_json, '$.nativeThreadRef.nativeId')
+      AND NOT EXISTS (
+        SELECT 1
+        FROM orchestration_v2_projection_provider_turns provider_turn
+        WHERE provider_turn.provider_thread_id = provider_thread.provider_thread_id
+          AND json_valid(provider_turn.payload_json)
+          AND json_extract(provider_turn.payload_json, '$.nativeTurnRef.nativeId') NOT LIKE 'turn:%'
+      )
+  `;
 });
