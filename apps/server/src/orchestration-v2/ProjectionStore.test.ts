@@ -7528,33 +7528,37 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         },
       });
       let seconds = 0;
-      const open = (name: string, exposesNativeThreadId: boolean, nativeId: string | null) =>
+      const open = (name: string, exposesNativeThreadId: boolean | null, nativeId: string | null) =>
         Effect.gen(function* () {
           const threadDriver = ProviderDriverKind.make(name);
-          const sessionId = ProviderSessionId.make(`provider-session:native-session:${name}`);
+          const sessionId =
+            exposesNativeThreadId === null
+              ? null
+              : ProviderSessionId.make(`provider-session:native-session:${name}`);
           const occurredAt = DateTime.add(now, { seconds: ++seconds });
-          yield* projectionStore.apply({
-            id: EventId.make(`event:native-session:session:${name}:${seconds}`),
-            type: "provider-session.attached",
-            threadId,
-            driver: threadDriver,
-            occurredAt,
-            payload: {
-              id: sessionId,
+          if (sessionId !== null && exposesNativeThreadId !== null)
+            yield* projectionStore.apply({
+              id: EventId.make(`event:native-session:session:${name}:${seconds}`),
+              type: "provider-session.attached",
+              threadId,
               driver: threadDriver,
-              providerInstanceId,
-              status: "ready",
-              cwd: "/workspace",
-              model: modelSelection.model,
-              capabilities: {
-                ...CodexProviderCapabilitiesV2,
-                threads: { ...CodexProviderCapabilitiesV2.threads, exposesNativeThreadId },
+              occurredAt,
+              payload: {
+                id: sessionId,
+                driver: threadDriver,
+                providerInstanceId,
+                status: "ready",
+                cwd: "/workspace",
+                model: modelSelection.model,
+                capabilities: {
+                  ...CodexProviderCapabilitiesV2,
+                  threads: { ...CodexProviderCapabilitiesV2.threads, exposesNativeThreadId },
+                },
+                createdAt: now,
+                updatedAt: occurredAt,
+                lastError: null,
               },
-              createdAt: now,
-              updatedAt: occurredAt,
-              lastError: null,
-            },
-          });
+            });
           yield* projectionStore.apply({
             id: EventId.make(`event:native-session:provider-thread:${name}:${seconds}`),
             type: "provider-thread.updated",
@@ -7594,6 +7598,10 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       });
       const claudeSessionId = "b64c07a6-4427-4a5b-8cce-66fc4a383faa";
 
+      // An imported session has no provider session until its next turn.
+      yield* open("codex", null, "019a6f3c-imported");
+      assert.deepEqual(yield* shellIds, ["019a6f3c-imported", "019a6f3c-imported"]);
+
       // A queued placeholder has no native thread yet.
       yield* open("claudeAgent", true, null);
       assert.deepEqual(yield* shellIds, [null, null]);
@@ -7608,9 +7616,9 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         driver: ProviderDriverKind.make("claudeAgent"),
         providerInstanceId,
         occurredAt: DateTime.add(now, { seconds: ++seconds }),
-        payload: { providerSessionId: claudeSession, detachedAt: now },
+        payload: { providerSessionId: claudeSession!, detachedAt: now },
       });
-      assert.strictEqual((yield* shellIds)[0], claudeSessionId);
+      assert.deepEqual(yield* shellIds, [claudeSessionId, claudeSessionId]);
 
       // After a provider switch, the active thread's ID wins.
       yield* open("opencode", true, "ses_opencode");

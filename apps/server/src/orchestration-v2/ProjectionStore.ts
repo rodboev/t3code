@@ -2029,7 +2029,7 @@ export function threadShellFromProjection(
       activeProviderThread,
       projection.providerSessions.find(
         (session) => session.id === activeProviderThread?.providerSessionId,
-      )?.capabilities.threads.exposesNativeThreadId === true,
+      )?.capabilities.threads.exposesNativeThreadId !== false,
     ),
     ...(projection.thread.historyOrigin === undefined
       ? {}
@@ -9000,6 +9000,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               ) AS last_error,
               (
                 -- The active provider thread's own session, bound or not: idle sessions detach.
+                -- Null when it has none, as for an imported session; only an explicit false hides the ID.
                 SELECT json_extract(session.payload_json, '$.capabilities.threads.exposesNativeThreadId')
                 FROM orchestration_v2_projection_provider_threads active_provider_thread
                 INNER JOIN orchestration_v2_projection_provider_sessions session
@@ -9895,7 +9896,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           goal: activeProviderThread?.goal ?? null,
           activeNativeThreadId: activeNativeThreadIdForShell(
             activeProviderThread,
-            row.native_thread_id_exposed === 1,
+            row.native_thread_id_exposed !== 0,
           ),
           itemCount: shellItemCountsByThreadId.get(thread.id)?.itemCount ?? 0,
           runlessItemCount: shellItemCountsByThreadId.get(thread.id)?.runlessItemCount ?? 0,
