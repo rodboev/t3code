@@ -7529,7 +7529,12 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         },
       });
       let seconds = 0;
-      const open = (name: string, exposesNativeThreadId: boolean | null, nativeId: string | null) =>
+      const open = (
+        name: string,
+        exposesNativeThreadId: boolean | null,
+        nativeId: string | null,
+        nativeThreadStarted?: boolean,
+      ) =>
         Effect.gen(function* () {
           const threadDriver = ProviderDriverKind.make(name);
           const sessionId =
@@ -7575,6 +7580,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
               ownerNodeId: null,
               nativeThreadRef:
                 nativeId === null ? null : { driver: threadDriver, nativeId, strength: "strong" },
+              ...(nativeThreadStarted === undefined ? {} : { nativeThreadStarted }),
               nativeConversationHeadRef: null,
               status: "active",
               firstRunOrdinal: null,
@@ -7606,7 +7612,10 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       // A queued placeholder has no native thread yet.
       yield* open("claudeAgent", true, null);
       assert.deepEqual(yield* shellIds, [null, null]);
-      const claudeSession = yield* open("claudeAgent", true, claudeSessionId);
+      // Claude's allocated ID stays hidden until Claude's init reports the session.
+      yield* open("claudeAgent", true, claudeSessionId, false);
+      assert.deepEqual(yield* shellIds, [null, null]);
+      const claudeSession = yield* open("claudeAgent", true, claudeSessionId, true);
       assert.deepEqual(yield* shellIds, [claudeSessionId, claudeSessionId]);
 
       // An idle session detaches from the thread; the ID it opened stays usable.

@@ -1344,6 +1344,8 @@ export const OrchestrationV2ProviderThread = Schema.Struct({
   appThreadId: Schema.NullOr(ThreadId),
   ownerNodeId: Schema.NullOr(NodeId),
   nativeThreadRef: Schema.NullOr(OrchestrationV2ProviderRef),
+  /** False while the agent has not yet opened the native thread T3 allocated for it. */
+  nativeThreadStarted: Schema.optional(Schema.Boolean),
   nativeConversationHeadRef: Schema.NullOr(OrchestrationV2ProviderRef),
   status: Schema.Literals(["not_loaded", "idle", "active", "archived", "closed", "error"]),
   firstRunOrdinal: Schema.NullOr(PositiveInt),

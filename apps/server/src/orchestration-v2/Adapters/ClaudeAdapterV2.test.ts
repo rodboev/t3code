@@ -4732,6 +4732,55 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       ),
   );
 
+  it.effect("marks the allocated session started once Claude's init reports it", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeWakeHarnessWithOptions();
+      const started = () =>
+        harness.events.flatMap((event) =>
+          event.type === "provider_thread.updated"
+            ? [event.providerThread.nativeThreadStarted]
+            : [],
+        );
+      assert.isFalse(harness.providerThread.nativeThreadStarted);
+      yield* harness.runtime.startTurn(
+        makeClaudeTestTurnInput({
+          threadId: harness.threadId,
+          providerThread: harness.providerThread,
+          now: DateTime.makeUnsafe(0),
+          attemptId: RunAttemptId.make("native-thread-started"),
+          text: "Hello",
+          attachments: [],
+          providerTurnOrdinal: 1,
+        }),
+      );
+      assert.notInclude(started(), true);
+      yield* harness.offerAndWait(
+        claudeSdkFrame({
+          type: "system",
+          subtype: "init",
+          cwd: "/workspace",
+          session_id: WAKE_NATIVE_SESSION,
+          uuid: "00000000-0000-4000-8000-000000000801",
+        }),
+      );
+      yield* harness.until(() => started().at(-1) === true);
+      // The turn's own copy of the thread predates init; its end must not unmark it.
+      yield* harness.offerAndWait(turnOneResult);
+      yield* Queue.take(harness.terminalReceipts);
+      assert.isTrue(started().at(-1));
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
   it.effect("reports the session cwd on each process's first init, not on repeated inits", () =>
     Effect.gen(function* () {
       const initCwds: Array<string> = [];

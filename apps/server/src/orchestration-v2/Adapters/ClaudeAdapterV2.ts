@@ -3190,6 +3190,8 @@ function makeProviderThread(input: {
   readonly ownerNodeId?: OrchestrationV2ProviderThread["ownerNodeId"];
   readonly providerSessionId: OrchestrationV2ProviderThread["providerSessionId"];
   readonly nativeThreadId: string;
+  /** False for an ID T3 allocated that no Claude process has opened yet. */
+  readonly nativeThreadStarted?: boolean;
   readonly forkedFrom?: NonNullable<OrchestrationV2ProviderThread["forkedFrom"]>;
   readonly nativeMetadata?: NonNullable<OrchestrationV2ProviderThread["nativeMetadata"]>;
   readonly now: DateTime.Utc;
@@ -3209,6 +3211,9 @@ function makeProviderThread(input: {
       nativeId: input.nativeThreadId,
       strength: "strong",
     },
+    ...(input.nativeThreadStarted === undefined
+      ? {}
+      : { nativeThreadStarted: input.nativeThreadStarted }),
     nativeConversationHeadRef: null,
     status: "idle",
     firstRunOrdinal: null,
@@ -7126,6 +7131,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
         const heldProposedPlansByToolUseId = new Map<string, string>();
         // /clear moves a live process to a new native session; persist that one so a reopen resumes it.
         const clearedNativeSessions = new Map<string, string>();
+        // Native threads a Claude process reported at init; stale copies of their provider thread
+        // must not mark them unstarted again.
+        const startedNativeThreads = new Set<string>();
         const runtimeContext = yield* Effect.context<never>();
         const runPromise = Effect.runPromiseWith(runtimeContext);
 
@@ -7178,7 +7186,13 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             const nativeThreadId = event.providerThread.nativeThreadRef?.nativeId ?? "";
             event = {
               ...event,
-              providerThread: withAdapterNativeMetadata(event.providerThread, nativeThreadId),
+              providerThread: {
+                ...withAdapterNativeMetadata(event.providerThread, nativeThreadId),
+                ...(event.providerThread.nativeThreadStarted === false &&
+                startedNativeThreads.has(nativeThreadId)
+                  ? { nativeThreadStarted: true }
+                  : {}),
+              },
             };
             const nativeSessionId = clearedNativeSessions.get(nativeThreadId);
             if (nativeSessionId !== undefined) {
@@ -7227,6 +7241,20 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
         );
         // Only a process's first API request is startup; a reused process is already connected.
         const requestedQueries = new WeakSet<ClaudeAgentSdkQuerySession>();
+
+        const markNativeThreadStarted = Effect.fnUntraced(function* (nativeThreadId: string) {
+          startedNativeThreads.add(nativeThreadId);
+          const providerThread = (yield* Ref.get(lastProviderThreadByNativeThread)).get(
+            nativeThreadId,
+          );
+          if (providerThread?.nativeThreadStarted !== false) return;
+          const active = yield* Ref.get(activeTurn);
+          yield* emitProviderThreadRoster({
+            nativeThreadId,
+            providerThread: { ...providerThread, nativeThreadStarted: true },
+            status: active?.nativeThreadId === nativeThreadId ? "active" : providerThread.status,
+          });
+        });
 
         const persistAttachmentBudget = Effect.fnUntraced(function* (nativeThreadId: string) {
           const providerThread = (yield* Ref.get(lastProviderThreadByNativeThread)).get(
@@ -14796,6 +14824,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                   const isInit = message.type === "system" && message.subtype === "init";
                   const handled = handleSdkMessage({ query: querySession, message }).pipe(
                     Effect.andThen(
+                      firstInit ? markNativeThreadStarted(context.nativeThreadId) : Effect.void,
+                    ),
+                    Effect.andThen(
                       isInit
                         ? Ref.get(activeTurn).pipe(
                             Effect.flatMap((turn) =>
@@ -15811,6 +15842,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                 appThreadId: threadInput.threadId,
                 providerSessionId: input.providerSessionId,
                 nativeThreadId,
+                nativeThreadStarted: false,
                 ...(threadInput.title !== undefined
                   ? { nativeMetadata: { title: normalizeClaudeSessionTitle(threadInput.title) } }
                   : {}),
@@ -16323,6 +16355,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                         : { ownerNodeId: rollbackInput.providerThread.ownerNodeId }),
                       providerSessionId: input.providerSessionId,
                       nativeThreadId: resetNativeThreadId,
+                      nativeThreadStarted: false,
                       ...(rollbackInput.providerThread.forkedFrom === null
                         ? {}
                         : { forkedFrom: rollbackInput.providerThread.forkedFrom }),

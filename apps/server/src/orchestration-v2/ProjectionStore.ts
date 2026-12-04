@@ -2143,7 +2143,9 @@ function activeNativeThreadIdForShell(
   providerThread: OrchestrationV2ThreadProjection["providerThreads"][number] | null,
   exposesNativeThreadId: boolean,
 ): string | null {
-  return exposesNativeThreadId ? (providerThread?.nativeThreadRef?.nativeId ?? null) : null;
+  return exposesNativeThreadId && providerThread?.nativeThreadStarted !== false
+    ? (providerThread?.nativeThreadRef?.nativeId ?? null)
+    : null;
 }
 
 function isSilentRunForShell(
