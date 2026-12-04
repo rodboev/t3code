@@ -22,6 +22,8 @@ const state = vi.hoisted(() => ({
   effects: [] as string[],
   latestRun: null as { readonly status: string; readonly completedAt: string | null } | null,
   completed: deferred<void>(),
+  copied: [] as string[],
+  activeNativeThreadId: null as string | null,
   show: vi.fn<
     (
       items: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>>,
@@ -61,6 +63,7 @@ vi.mock("../state/entities", () => ({
     lineage: { relationshipToParent: null },
     runtime: null,
     latestRun: state.latestRun,
+    activeNativeThreadId: state.activeNativeThreadId,
   }),
   useProjects: () => [{ id: "project", environmentId: "secondary" }],
 }));
@@ -116,7 +119,12 @@ vi.mock("../components/Sidebar.snooze", () => ({
   snoozeWakeDescription: () => "later",
 }));
 vi.mock("./useCopyToClipboard", () => ({
-  useCopyToClipboard: () => ({ copyToClipboard: () => recordEffect("copy") }),
+  useCopyToClipboard: () => ({
+    copyToClipboard: (value: string) => {
+      state.copied.push(value);
+      recordEffect("copy");
+    },
+  }),
 }));
 vi.mock("./useHandleNewThread", () => ({
   useNewThreadHandler: () => async () => recordEffect("draft"),
@@ -173,6 +181,8 @@ beforeEach(() => {
   state.granted = new Set(["primary"]);
   state.effects = [];
   state.latestRun = null;
+  state.copied = [];
+  state.activeNativeThreadId = null;
   state.completed = deferred<void>();
   state.show.mockReset().mockResolvedValue(null);
 });
@@ -223,5 +233,22 @@ describe("thread menu mark unread", () => {
     createMenu().openMenu(position);
     const items = state.show.mock.calls[0]![0];
     expect(items.some((item) => item.id === "mark-unread")).toBe(offered);
+  });
+});
+
+describe("thread menu copy session ID", () => {
+  it.each([
+    ["hides the item until the agent has started a session", null],
+    ["copies the thread's session ID", "b64c07a6-4427-4a5b-8cce-66fc4a383faa"],
+  ])("%s", async (_name, sessionId) => {
+    state.activeNativeThreadId = sessionId;
+    state.show.mockResolvedValue(sessionId === null ? null : "copy-session-id");
+    createMenu().openMenu(position);
+    if (sessionId !== null) await state.completed.promise;
+    const offered = state.show.mock.calls[0]![0].find((item) => item.id === "copy")?.children?.some(
+      (item) => item.id === "copy-session-id",
+    );
+    expect(offered).toBe(sessionId !== null);
+    expect(state.copied).toEqual(sessionId === null ? [] : [sessionId]);
   });
 });

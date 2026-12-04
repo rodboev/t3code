@@ -1033,6 +1033,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       );
     },
   });
+  const { copyToClipboard: copySessionIdToClipboard } = useCopyToClipboard<{ sessionId: string }>({
+    onError: (error) => {
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: gt`Failed to copy session ID`,
+          description: thrownErrorMessage(error, m) ?? gt`An error occurred.`,
+        }),
+      );
+    },
+  });
   const boringSidebarEnabled = useClientSettings((settings) => settings.boringSidebarEnabled);
   const folderRowsMultiline = useClientSettings((settings) => settings.boringSidebarMultilineRows);
   const storedRowLayout = useClientSettings((settings) => settings.sidebarRowLayout);
@@ -2844,6 +2855,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 threadCanStartHandoff(thread.handoff) &&
                 readCanMoveThreads(threadRef.environmentId),
               canTurnIntoProject: canTurnThreadIntoProject(threadRef),
+              hasSessionId: thread.activeNativeThreadId !== null,
               canRename: !fromSearch,
               supports: {
                 settlement: configLoaded,
@@ -3020,6 +3032,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             return;
           case "copy-thread-id":
             copyThreadIdToClipboard(thread.id, { threadId: thread.id });
+            return;
+          case "copy-session-id":
+            if (thread.activeNativeThreadId !== null) {
+              copySessionIdToClipboard(thread.activeNativeThreadId, {
+                sessionId: thread.activeNativeThreadId,
+              });
+            }
             return;
           case "archive": {
             if (confirmThreadArchive) {

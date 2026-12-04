@@ -1343,6 +1343,13 @@ export const OrchestrationV2ProviderThread = Schema.Struct({
   appThreadId: Schema.NullOr(ThreadId),
   ownerNodeId: Schema.NullOr(NodeId),
   nativeThreadRef: Schema.NullOr(OrchestrationV2ProviderRef),
+  /** False while the agent has not yet opened the native thread T3 allocated for it. */
+  nativeThreadStarted: Schema.optional(Schema.Boolean),
+  /**
+   * The ID the agent's own tools open this conversation by, where it differs from
+   * `nativeThreadRef`; null when the agent reported none.
+   */
+  nativeSessionId: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
   nativeConversationHeadRef: Schema.NullOr(OrchestrationV2ProviderRef),
   status: Schema.Literals(["not_loaded", "idle", "active", "archived", "closed", "error"]),
   firstRunOrdinal: Schema.NullOr(PositiveInt),
@@ -2541,6 +2548,8 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   lineage: OrchestrationV2AppThreadLineage,
   forkedFrom: Schema.NullOr(OrchestrationV2AppThread.fields.forkedFrom),
   activeProviderThreadId: Schema.NullOr(ProviderThreadId),
+  /** The agent's own ID for the active conversation, such as a Claude Code session UUID. Absent from older servers. */
+  activeNativeThreadId: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
   historyOrigin: Schema.optional(OrchestrationV2ThreadHistoryOrigin),
   linkOrigin: Schema.optional(OrchestrationV2LinkOrigin),
   delegatedFrom: Schema.optional(OrchestrationV2DelegatedFrom),

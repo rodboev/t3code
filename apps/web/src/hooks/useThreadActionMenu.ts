@@ -120,6 +120,9 @@ export function useThreadActionMenu(input: {
   const { copyToClipboard: copyThreadIdToClipboard } = useCopyToClipboard<{ threadId: ThreadId }>({
     onError: (error) => failureToast(m(msg("Failed to copy thread ID")), error),
   });
+  const { copyToClipboard: copySessionIdToClipboard } = useCopyToClipboard<{ sessionId: string }>({
+    onError: (error) => failureToast(m(msg("Failed to copy session ID")), error),
+  });
 
   /** The thread's menu as of now, and a runner for its actions. Null until the thread loads. */
   const readMenu = () => {
@@ -162,6 +165,7 @@ export function useThreadActionMenu(input: {
       canContinueElsewhere:
         threadCanStartHandoff(thread.handoff) && readCanMoveThreads(threadRef.environmentId),
       canTurnIntoProject: canTurnThreadIntoProject(threadRef),
+      hasSessionId: thread.activeNativeThreadId !== null,
     });
     const run = async (action: ThreadActionMenuId) => {
       const api = readLocalApi();
@@ -332,6 +336,13 @@ export function useThreadActionMenu(input: {
           return;
         case "copy-thread-id":
           copyThreadIdToClipboard(thread.id, { threadId: thread.id });
+          return;
+        case "copy-session-id":
+          if (thread.activeNativeThreadId !== null) {
+            copySessionIdToClipboard(thread.activeNativeThreadId, {
+              sessionId: thread.activeNativeThreadId,
+            });
+          }
           return;
         case "archive": {
           if (confirmThreadArchive) {

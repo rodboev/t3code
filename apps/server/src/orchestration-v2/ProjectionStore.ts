@@ -1994,6 +1994,10 @@ export function threadShellFromProjection(
     runs,
     pullRequests: projection.thread.pullRequests,
   });
+  const activeProviderThread = activeProviderThreadForShell(
+    projection.providerThreads,
+    projection.thread.activeProviderThreadId,
+  );
   return {
     createdBy: projection.thread.createdBy,
     creationSource: projection.thread.creationSource,
@@ -2020,6 +2024,7 @@ export function threadShellFromProjection(
     lineage: projection.thread.lineage,
     forkedFrom: projection.thread.forkedFrom,
     activeProviderThreadId: projection.thread.activeProviderThreadId,
+    activeNativeThreadId: activeNativeThreadIdForShell(activeProviderThread),
     ...(projection.thread.historyOrigin === undefined
       ? {}
       : { historyOrigin: projection.thread.historyOrigin }),
@@ -2072,10 +2077,7 @@ export function threadShellFromProjection(
       threadId: projection.thread.id,
       providerThreads: projection.providerThreads,
     }),
-    goal: activeProviderGoalForShell(
-      projection.providerThreads,
-      projection.thread.activeProviderThreadId,
-    ),
+    goal: activeProviderThread?.goal ?? null,
     itemCount: activeLocalTurnItems(projection).length,
     visibleItemCount: projection.visibleTurnItems.length,
     createdAt: projection.thread.createdAt,
@@ -2124,11 +2126,21 @@ function providerInstanceHistoryForShell(input: {
   return history;
 }
 
-function activeProviderGoalForShell(
+function activeProviderThreadForShell(
   providerThreads: ReadonlyArray<OrchestrationV2ThreadProjection["providerThreads"][number]>,
   activeProviderThreadId: OrchestrationV2ThreadProjection["thread"]["activeProviderThreadId"],
-): OrchestrationV2ThreadShell["goal"] {
-  return providerThreads.find((thread) => thread.id === activeProviderThreadId)?.goal ?? null;
+): OrchestrationV2ThreadProjection["providerThreads"][number] | null {
+  return providerThreads.find((thread) => thread.id === activeProviderThreadId) ?? null;
+}
+
+function activeNativeThreadIdForShell(
+  providerThread: OrchestrationV2ThreadProjection["providerThreads"][number] | null,
+): string | null {
+  if (providerThread === null) return null;
+  if (providerThread.nativeSessionId !== undefined) return providerThread.nativeSessionId;
+  return providerThread.nativeThreadStarted === false
+    ? null
+    : (providerThread.nativeThreadRef?.nativeId ?? null);
 }
 
 function isSilentRunForShell(
@@ -2203,6 +2215,7 @@ type ShellThreadState = {
   readonly pendingBackgroundTasks: OrchestrationV2ThreadShell["pendingBackgroundTasks"];
   readonly providerInstanceHistory: OrchestrationV2ThreadShell["providerInstanceHistory"];
   readonly goal: OrchestrationV2ThreadShell["goal"];
+  readonly activeNativeThreadId: string | null;
   readonly itemCount: number;
   readonly runlessItemCount: number;
   readonly updatedAt: OrchestrationV2ThreadProjection["updatedAt"];
@@ -2348,6 +2361,7 @@ function shellFromState(input: {
     lineage: input.state.thread.lineage,
     forkedFrom: input.state.thread.forkedFrom,
     activeProviderThreadId: input.state.thread.activeProviderThreadId,
+    activeNativeThreadId: input.state.activeNativeThreadId,
     ...(input.state.thread.historyOrigin === undefined
       ? {}
       : { historyOrigin: input.state.thread.historyOrigin }),
@@ -9802,6 +9816,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 : DateTime.makeUnsafe(row.blocking_run_completed_at);
           }
         }
+        const activeProviderThread = activeProviderThreadForShell(
+          providerThreadsByThreadId.get(thread.id) ?? [],
+          thread.activeProviderThreadId,
+        );
         const pendingBackgroundTasks = [
           ...derivePendingBackgroundWork({
             latestRun:
@@ -9863,10 +9881,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             threadId: thread.id,
             providerThreads: providerThreadsByThreadId.get(thread.id) ?? [],
           }),
-          goal: activeProviderGoalForShell(
-            providerThreadsByThreadId.get(thread.id) ?? [],
-            thread.activeProviderThreadId,
-          ),
+          goal: activeProviderThread?.goal ?? null,
+          activeNativeThreadId: activeNativeThreadIdForShell(activeProviderThread),
           itemCount: shellItemCountsByThreadId.get(thread.id)?.itemCount ?? 0,
           runlessItemCount: shellItemCountsByThreadId.get(thread.id)?.runlessItemCount ?? 0,
           updatedAt: thread.updatedAt,

@@ -8390,6 +8390,7 @@
   "8f769eaef1b7d7e8": "Nunca",
   "1f8bf7d711574275": "Thread",
   "53f81ff92ff07943": "ID da thread",
+  "3a20f370ad932459": "ID da sessão",
   "875235e18aff9e7e": "Arquivar thread",
   "22cdd22bba830acc": "Excluir",
   "6ac6617c5cc58099": "Falha ao gerar o título.",
@@ -8589,6 +8590,7 @@
   "5c08b15651d839e7": [["shortcut"], " para desfazer"],
   "c9d86f68f5e2e61f": "Desfazer",
   "5516c7d05e9e9565": [["summary"], ", ", ["label"]],
+  "c5bc57f3d80f31b1": "Falha ao copiar o ID da sessão",
   "1cb8a5dbdef2d085": [
     "A API da área de transferência não está disponível ao copiar ",
     ["target"],

@@ -7493,6 +7493,113 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
     }),
   );
 
+  it.effect("shows the active provider thread's native session ID on the shell", () =>
+    Effect.gen(function* () {
+      const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make("thread:native-session");
+      yield* projectionStore.apply({
+        id: EventId.make("event:native-session:thread"),
+        type: "thread.created",
+        threadId,
+        occurredAt: now,
+        payload: {
+          createdBy: "user",
+          creationSource: "web",
+          id: threadId,
+          projectId: ProjectId.make("project:native-session"),
+          title: "Native session",
+          providerInstanceId,
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+          activeProviderThreadId: null,
+          lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
+          forkedFrom: null,
+          createdAt: now,
+          updatedAt: now,
+          archivedAt: null,
+          settledOverride: null,
+          settledAt: null,
+          lastVisitedAt: null,
+          deletedAt: null,
+        },
+      });
+      let seconds = 0;
+      const open = (
+        name: string,
+        nativeId: string | null,
+        fields: Pick<OrchestrationV2ProviderThread, "nativeThreadStarted" | "nativeSessionId"> = {},
+      ) =>
+        projectionStore.apply({
+          id: EventId.make(`event:native-session:provider-thread:${name}:${++seconds}`),
+          type: "provider-thread.updated",
+          threadId,
+          driver: ProviderDriverKind.make(name),
+          occurredAt: DateTime.add(now, { seconds }),
+          payload: {
+            id: ProviderThreadId.make(`provider-thread:native-session:${name}`),
+            driver: ProviderDriverKind.make(name),
+            providerInstanceId,
+            providerSessionId: null,
+            appThreadId: threadId,
+            ownerNodeId: null,
+            nativeThreadRef:
+              nativeId === null
+                ? null
+                : { driver: ProviderDriverKind.make(name), nativeId, strength: "strong" },
+            ...fields,
+            nativeConversationHeadRef: null,
+            status: "active",
+            firstRunOrdinal: null,
+            lastRunOrdinal: null,
+            handoffIds: [],
+            forkedFrom: null,
+            createdAt: now,
+            updatedAt: DateTime.add(now, { seconds }),
+          },
+        });
+      const shellIds = Effect.gen(function* () {
+        const snapshot = yield* projectionStore.getShellSnapshot();
+        const memory = ProjectionStore.threadShellFromProjection(
+          yield* projectionStore.getThreadProjection(threadId),
+        );
+        return [
+          snapshot.threads.find((thread) => thread.id === threadId)?.activeNativeThreadId,
+          memory.activeNativeThreadId,
+        ];
+      });
+      const claudeSessionId = "b64c07a6-4427-4a5b-8cce-66fc4a383faa";
+      const piSessionId = "00000000-0000-4000-8000-000000000002";
+
+      // An imported session shows its ID before any turn opens a provider session.
+      yield* open("codex", "019a6f3c-imported");
+      assert.deepEqual(yield* shellIds, ["019a6f3c-imported", "019a6f3c-imported"]);
+
+      // A queued placeholder has no native thread yet.
+      yield* open("claudeAgent", null);
+      assert.deepEqual(yield* shellIds, [null, null]);
+      // Claude's allocated ID stays hidden until Claude's init reports the session.
+      yield* open("claudeAgent", claudeSessionId, { nativeThreadStarted: false });
+      assert.deepEqual(yield* shellIds, [null, null]);
+      yield* open("claudeAgent", claudeSessionId, { nativeThreadStarted: true });
+      assert.deepEqual(yield* shellIds, [claudeSessionId, claudeSessionId]);
+
+      // After a provider switch, the active thread's ID wins.
+      yield* open("opencode", "ses_opencode");
+      assert.deepEqual(yield* shellIds, ["ses_opencode", "ses_opencode"]);
+
+      // Pi resumes by session file; its session UUID is the ID its tools know.
+      yield* open("pi", "/sessions/pi.jsonl", { nativeSessionId: piSessionId });
+      assert.deepEqual(yield* shellIds, [piSessionId, piSessionId]);
+      // Pi reported no session ID, so its session file path never shows.
+      yield* open("pi", "/sessions/pi.jsonl", { nativeSessionId: null });
+      assert.deepEqual(yield* shellIds, [null, null]);
+    }),
+  );
+
   // regression: #17141 shell snapshot decoding blocked other database reads
   it.effect("reads the shell snapshot first and decodes it in a separate step", () =>
     Effect.gen(function* () {

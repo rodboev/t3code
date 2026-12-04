@@ -2424,6 +2424,31 @@ describe("PiAdapterV2", () => {
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
+  it.effect.each([
+    ["the UUID Pi reports", "00000000-0000-4000-8000-000000000002"],
+    ["no session ID when Pi reports none, never the session file", undefined],
+  ] as const)(
+    "records Pi's session UUID beside the session file it resumes by: %s",
+    ([, sessionId]) =>
+      Effect.gen(function* () {
+        const fake = yield* makeFakePiWithResponses((request, response) =>
+          Effect.succeed(
+            request.type === "get_state"
+              ? { ...response, data: { ...recordedIdleState(FAKE_SESSION_FILE), sessionId } }
+              : response,
+          ),
+        );
+        const { runtime } = yield* openRuntime(fake);
+        const providerThread = yield* runtime.ensureThread({
+          threadId: THREAD_ID,
+          modelSelection: modelSelection("default"),
+          runtimePolicy,
+        });
+        assert.equal(providerThread.nativeThreadRef?.nativeId, FAKE_SESSION_FILE);
+        assert.strictEqual(providerThread.nativeSessionId, sessionId ?? null);
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
   it.effect("respawns without the session when Pi exits on an unusable spawn session", () =>
     Effect.gen(function* () {
       const original = yield* openRuntime(yield* makeFakePi);
