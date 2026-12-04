@@ -48,6 +48,7 @@ import { projectThreadAwarenessV2 } from "@t3tools/shared/agentAwareness";
 import { MCP_APP_OUTPUT_KEY } from "@t3tools/shared/mcpApp";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import PiSessionFileNotSessionId from "../persistence/Migrations/128_PiSessionFileNotSessionId.ts";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ContextHandoffService from "./ContextHandoffService.ts";
@@ -7624,8 +7625,10 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       yield* open("opencode", true, "ses_opencode");
       assert.deepEqual(yield* shellIds, ["ses_opencode", "ses_opencode"]);
 
-      // Pi's native ID is a session file path its tools don't open conversations by.
-      yield* open("pi", false, "/sessions/pi.jsonl");
+      // Pi's native ID is a session file path its tools don't open conversations by. Sessions
+      // stored before Pi said so are corrected on upgrade.
+      yield* open("pi", true, "/sessions/pi.jsonl");
+      yield* PiSessionFileNotSessionId;
       assert.deepEqual(yield* shellIds, [null, null]);
     }),
   );
