@@ -48,7 +48,7 @@ import { projectThreadAwarenessV2 } from "@t3tools/shared/agentAwareness";
 import { MCP_APP_OUTPUT_KEY } from "@t3tools/shared/mcpApp";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
-import PiSessionFileNotSessionId from "../persistence/Migrations/128_PiSessionFileNotSessionId.ts";
+import AgentSessionIds from "../persistence/Migrations/128_AgentSessionIds.ts";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ContextHandoffService from "./ContextHandoffService.ts";
@@ -7531,67 +7531,36 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       let seconds = 0;
       const open = (
         name: string,
-        exposesNativeThreadId: boolean | null,
         nativeId: string | null,
-        nativeThreadStarted?: boolean,
+        fields: Pick<OrchestrationV2ProviderThread, "nativeThreadStarted" | "nativeSessionId"> = {},
       ) =>
-        Effect.gen(function* () {
-          const threadDriver = ProviderDriverKind.make(name);
-          const sessionId =
-            exposesNativeThreadId === null
-              ? null
-              : ProviderSessionId.make(`provider-session:native-session:${name}`);
-          const occurredAt = DateTime.add(now, { seconds: ++seconds });
-          if (sessionId !== null && exposesNativeThreadId !== null)
-            yield* projectionStore.apply({
-              id: EventId.make(`event:native-session:session:${name}:${seconds}`),
-              type: "provider-session.attached",
-              threadId,
-              driver: threadDriver,
-              occurredAt,
-              payload: {
-                id: sessionId,
-                driver: threadDriver,
-                providerInstanceId,
-                status: "ready",
-                cwd: "/workspace",
-                model: modelSelection.model,
-                capabilities: {
-                  ...CodexProviderCapabilitiesV2,
-                  threads: { ...CodexProviderCapabilitiesV2.threads, exposesNativeThreadId },
-                },
-                createdAt: now,
-                updatedAt: occurredAt,
-                lastError: null,
-              },
-            });
-          yield* projectionStore.apply({
-            id: EventId.make(`event:native-session:provider-thread:${name}:${seconds}`),
-            type: "provider-thread.updated",
-            threadId,
-            driver: threadDriver,
-            occurredAt,
-            payload: {
-              id: ProviderThreadId.make(`provider-thread:native-session:${name}`),
-              driver: threadDriver,
-              providerInstanceId,
-              providerSessionId: sessionId,
-              appThreadId: threadId,
-              ownerNodeId: null,
-              nativeThreadRef:
-                nativeId === null ? null : { driver: threadDriver, nativeId, strength: "strong" },
-              ...(nativeThreadStarted === undefined ? {} : { nativeThreadStarted }),
-              nativeConversationHeadRef: null,
-              status: "active",
-              firstRunOrdinal: null,
-              lastRunOrdinal: null,
-              handoffIds: [],
-              forkedFrom: null,
-              createdAt: now,
-              updatedAt: occurredAt,
-            },
-          });
-          return sessionId;
+        projectionStore.apply({
+          id: EventId.make(`event:native-session:provider-thread:${name}:${++seconds}`),
+          type: "provider-thread.updated",
+          threadId,
+          driver: ProviderDriverKind.make(name),
+          occurredAt: DateTime.add(now, { seconds }),
+          payload: {
+            id: ProviderThreadId.make(`provider-thread:native-session:${name}`),
+            driver: ProviderDriverKind.make(name),
+            providerInstanceId,
+            providerSessionId: null,
+            appThreadId: threadId,
+            ownerNodeId: null,
+            nativeThreadRef:
+              nativeId === null
+                ? null
+                : { driver: ProviderDriverKind.make(name), nativeId, strength: "strong" },
+            ...fields,
+            nativeConversationHeadRef: null,
+            status: "active",
+            firstRunOrdinal: null,
+            lastRunOrdinal: null,
+            handoffIds: [],
+            forkedFrom: null,
+            createdAt: now,
+            updatedAt: DateTime.add(now, { seconds }),
+          },
         });
       const shellIds = Effect.gen(function* () {
         const snapshot = yield* projectionStore.getShellSnapshot();
@@ -7604,40 +7573,32 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         ];
       });
       const claudeSessionId = "b64c07a6-4427-4a5b-8cce-66fc4a383faa";
+      const piSessionId = "00000000-0000-4000-8000-000000000002";
 
-      // An imported session has no provider session until its next turn.
-      yield* open("codex", null, "019a6f3c-imported");
+      // An imported session shows its ID before any turn opens a provider session.
+      yield* open("codex", "019a6f3c-imported");
       assert.deepEqual(yield* shellIds, ["019a6f3c-imported", "019a6f3c-imported"]);
 
       // A queued placeholder has no native thread yet.
-      yield* open("claudeAgent", true, null);
+      yield* open("claudeAgent", null);
       assert.deepEqual(yield* shellIds, [null, null]);
       // Claude's allocated ID stays hidden until Claude's init reports the session.
-      yield* open("claudeAgent", true, claudeSessionId, false);
+      yield* open("claudeAgent", claudeSessionId, { nativeThreadStarted: false });
       assert.deepEqual(yield* shellIds, [null, null]);
-      const claudeSession = yield* open("claudeAgent", true, claudeSessionId, true);
-      assert.deepEqual(yield* shellIds, [claudeSessionId, claudeSessionId]);
-
-      // An idle session detaches from the thread; the ID it opened stays usable.
-      yield* projectionStore.apply({
-        id: EventId.make("event:native-session:claude-detached"),
-        type: "provider-session.detached",
-        threadId,
-        driver: ProviderDriverKind.make("claudeAgent"),
-        providerInstanceId,
-        occurredAt: DateTime.add(now, { seconds: ++seconds }),
-        payload: { providerSessionId: claudeSession!, detachedAt: now },
-      });
+      yield* open("claudeAgent", claudeSessionId, { nativeThreadStarted: true });
       assert.deepEqual(yield* shellIds, [claudeSessionId, claudeSessionId]);
 
       // After a provider switch, the active thread's ID wins.
-      yield* open("opencode", true, "ses_opencode");
+      yield* open("opencode", "ses_opencode");
       assert.deepEqual(yield* shellIds, ["ses_opencode", "ses_opencode"]);
 
-      // Pi's native ID is a session file path its tools don't open conversations by. Sessions
-      // stored before Pi said so are corrected on upgrade.
-      yield* open("pi", true, "/sessions/pi.jsonl");
-      yield* PiSessionFileNotSessionId;
+      // Pi resumes by session file; its session UUID is the ID its tools know.
+      yield* open("pi", "/sessions/pi.jsonl", { nativeSessionId: piSessionId });
+      assert.deepEqual(yield* shellIds, [piSessionId, piSessionId]);
+      // A Pi thread stored before the upgrade has no UUID yet, so nothing shows.
+      yield* open("pi", "/sessions/pi.jsonl");
+      assert.deepEqual(yield* shellIds, ["/sessions/pi.jsonl", "/sessions/pi.jsonl"]);
+      yield* AgentSessionIds;
       assert.deepEqual(yield* shellIds, [null, null]);
     }),
   );

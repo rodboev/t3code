@@ -120,7 +120,7 @@ const PiProviderCapabilitiesV2 = {
     canForkThread: true,
     canForkFromTurn: true,
     canForkFromSubagentThread: false,
-    exposesNativeThreadId: false,
+    exposesNativeThreadId: true,
   },
   turns: {
     exposesNativeTurnId: false,
@@ -319,6 +319,14 @@ function providerRef(
   strength: "strong" | "weak" = "strong",
 ): OrchestrationV2ProviderRef {
   return { driver: PI_PROVIDER, nativeId, strength };
+}
+
+// Pi resumes by session file, but its own tools name the conversation by the session UUID.
+function nativeSessionFields(sessionFile: string, stateData: unknown) {
+  return {
+    nativeThreadRef: providerRef(sessionFile),
+    nativeSessionId: recordString(stateData, "sessionId") ?? null,
+  };
 }
 
 const PI_THINKING_LEVELS = new Set(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
@@ -2227,7 +2235,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         state.supersededSessionFiles.delete(sessionFile);
         state.providerThread = {
           ...state.providerThread,
-          nativeThreadRef: providerRef(sessionFile),
+          ...nativeSessionFields(sessionFile, stateData),
         };
         lastNativeThreadId = sessionFile;
       };
@@ -3242,7 +3250,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
               ? {
                   ...existing,
                   providerSessionId: input.providerSessionId,
-                  nativeThreadRef: providerRef(nativeId),
+                  ...nativeSessionFields(nativeId, stateData),
                   ...(needsNewSession
                     ? { nativeConversationHeadRef: null, contextUsage: null }
                     : {}),
@@ -3259,7 +3267,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
                   providerSessionId: input.providerSessionId,
                   appThreadId: threadInput.threadId,
                   ownerNodeId: null,
-                  nativeThreadRef: providerRef(nativeId),
+                  ...nativeSessionFields(nativeId, stateData),
                   nativeConversationHeadRef: null,
                   status: "idle",
                   firstRunOrdinal: null,
@@ -4343,7 +4351,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
                       lastKnownLeaf = leafId;
                       leafCursorStale = entriesData === undefined;
                       yield* updateProviderThread(state, {
-                        nativeThreadRef: providerRef(forkSessionFile),
+                        ...nativeSessionFields(forkSessionFile, forkState),
                         nativeConversationHeadRef: leafId === null ? null : providerRef(leafId),
                       });
                       rollbackBarrier = null;

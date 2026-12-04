@@ -361,7 +361,6 @@ export const OrchestrationV2ThreadCapabilities = Schema.Struct({
   // Fork from a completed turn while a later turn in the source is still running.
   canForkWhileSourceRunning: Schema.optional(Schema.Boolean),
   canForkFromSubagentThread: Schema.Boolean,
-  /** `nativeThreadRef.nativeId` is the ID the agent's own tools open the conversation by. */
   exposesNativeThreadId: Schema.Boolean,
 });
 export type OrchestrationV2ThreadCapabilities = typeof OrchestrationV2ThreadCapabilities.Type;
@@ -1346,6 +1345,11 @@ export const OrchestrationV2ProviderThread = Schema.Struct({
   nativeThreadRef: Schema.NullOr(OrchestrationV2ProviderRef),
   /** False while the agent has not yet opened the native thread T3 allocated for it. */
   nativeThreadStarted: Schema.optional(Schema.Boolean),
+  /**
+   * The ID the agent's own tools open this conversation by, where it differs from
+   * `nativeThreadRef`; null when the agent reported none.
+   */
+  nativeSessionId: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
   nativeConversationHeadRef: Schema.NullOr(OrchestrationV2ProviderRef),
   status: Schema.Literals(["not_loaded", "idle", "active", "archived", "closed", "error"]),
   firstRunOrdinal: Schema.NullOr(PositiveInt),

@@ -2424,10 +2424,38 @@ describe("PiAdapterV2", () => {
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
-  it.effect("does not offer its session file path as the agent's session ID", () =>
+  it.effect("records Pi's session UUID beside the session file it resumes by", () =>
     Effect.gen(function* () {
       const { runtime } = yield* openRuntime(yield* makeFakePi);
-      assert.isFalse(runtime.providerSession.capabilities.threads.exposesNativeThreadId);
+      const providerThread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      assert.equal(providerThread.nativeThreadRef?.nativeId, FAKE_SESSION_FILE);
+      assert.equal(providerThread.nativeSessionId, "00000000-0000-4000-8000-000000000002");
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect("records no session ID when Pi reports none, never the session file", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePiWithResponses((request, response) =>
+        Effect.succeed(
+          request.type === "get_state"
+            ? {
+                ...response,
+                data: { ...recordedIdleState(FAKE_SESSION_FILE), sessionId: undefined },
+              }
+            : response,
+        ),
+      );
+      const { runtime } = yield* openRuntime(fake);
+      const providerThread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      assert.isNull(providerThread.nativeSessionId);
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
